@@ -35,7 +35,6 @@
   let eyeOpen = $state(false);
   let darkTheme = $state(true);
   let surahs = $state([]);
-  let errorMsg = $state('');
   let loadingPage = $state(false);
   let showOverlay = $state(false);
   let pendingMode = 'restore';
@@ -128,8 +127,6 @@
     document.addEventListener('visibilitychange', handleVisibility);
 
     isTouchDevice = matchMedia('(hover: none) and (pointer: coarse)').matches || 'ontouchstart' in window;
-
-    document.documentElement.setAttribute('dir', 'ltr');
 
     const isNative = typeof window.Capacitor?.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
     if (isNative) {
@@ -524,10 +521,6 @@
 {#if downloadReady === false}
   <DownloadScreen onComplete={onDownloadComplete} {t} {lang} />
 {:else if downloadReady === true}
-  {#if errorMsg}
-    <div class="global-error">{errorMsg}</div>
-  {/if}
-
   <header class="flex items-center justify-between px-5 py-2.5 bg-(--bg) border-b border-(--border-secondary) shrink-0 z-50">
     <span class="text-clamp-title font-semibold text-(--text)">{lang === 'ar' ? currentSurah.arabic : lang === 'tr' ? currentSurah.turkish : currentSurah.name}</span>
     <span class="flex items-center gap-3">
@@ -735,13 +728,3 @@
   {/if}
 {/if}
 
-<style>
-  .global-error {
-    background: #ff4444;
-    color: #fff;
-    padding: 12px 24px;
-    text-align: center;
-    font-weight: bold;
-    font-size: 14px;
-  }
-</style>

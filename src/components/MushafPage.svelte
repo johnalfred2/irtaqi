@@ -29,6 +29,9 @@
       const svgText = await fetchPageSVG(num);
       if (loadingPage !== num) return;
       if (!svgContainer) return;
+      // TODO: replace innerHTML SVG injection with sandboxed <iframe> + postMessage
+      // reveal protocol. Deferred until 100+ users or any feature that stores more
+      // sensitive data than memorization progress. See SECURITY.md.
       const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
       doc.querySelectorAll('script, [onload], [onerror], [onclick], [onfocus], [onblur], [oninput], [onchange]').forEach(el => el.remove());
       wordIds = [];
