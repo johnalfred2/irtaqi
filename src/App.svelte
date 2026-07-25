@@ -1,10 +1,10 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import MushafPage from './components/MushafPage.svelte';
-  import PageNav from './components/PageNav.svelte';
   import DownloadScreen from './components/DownloadScreen.svelte';
   import { getNextAyahEnd, getPrevAyahStart, fetchPageSVG } from './lib/svgApi.js';
   import { getSurahList, findSurahByPage } from './lib/surahs.js';
+  import { findJuzByPage, getJuzStartPage } from './lib/juz.js';
   import { checkDownloaded, startDownload } from './lib/downloadManager.js';
   import { clearAllPages, getStoredPageCount } from './lib/storage.js';
   import { TOTAL_PAGES } from './lib/constants.js';
@@ -55,7 +55,7 @@
   let t = $derived(getTranslations(lang));
 
   let menuSurah = $derived(findSurahByPage(targetPage).number);
-  let menuJuz = $derived(Math.min(30, Math.floor((targetPage - 1) / 20) + 1));
+  let menuJuz = $derived(findJuzByPage(targetPage));
   let menuPage = $derived(targetPage);
 
   $effect(() => {
@@ -75,7 +75,7 @@
   });
   const pageStates = new Map();
 
-  let activeJuz = $derived(Math.min(30, Math.floor((activePage - 1) / 20) + 1));
+  let activeJuz = $derived(findJuzByPage(activePage));
   let currentSurah = $derived(findSurahByPage(activePage));
 
   let pageContainerEl = $state(null);
@@ -415,7 +415,7 @@
 
   function onMenuJuzChange(e) {
     const j = parseInt(e.target.value);
-    if (j) targetPage = (j - 1) * 20 + 1;
+    if (j) targetPage = getJuzStartPage(j);
   }
 
   function onMenuPageChange(e) {
