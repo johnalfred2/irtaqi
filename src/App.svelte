@@ -73,6 +73,7 @@
   let micPressFired = false;
   let showReciteCoach = $state(false);
   let reciteLost = $state(false);
+  let reciteBeta = $state(localStorage.getItem('quran-recite-test-beta') === '1');
   let mistakeCount = $derived(Object.keys(reciteMarks).length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
@@ -554,8 +555,9 @@
   }
 
   // Mic button gestures: tap = start "follow" mode (or stop), long-press =
-  // start "test this page" mode (mistake flagging). The mic must be opened
-  // synchronously at pointerdown (inside the gesture) so iOS Safari allows it.
+  // start "test this page" mode (mistake flagging, beta only). The mic must
+  // be opened synchronously at pointerdown (inside the gesture) so iOS Safari
+  // allows it.
   function reciteCoachSeen() {
     return localStorage.getItem('quran-recite-coach') === '1';
   }
@@ -563,7 +565,7 @@
   function onMicDown() {
     micPressFired = false;
     micPrepareError = null;
-    if (!reciteCoachSeen()) {
+    if (reciteBeta && !reciteCoachSeen()) {
       micPrepared = null; // coach first, mic later
     } else {
       try {
@@ -575,18 +577,22 @@
     }
     micPressTimer = setTimeout(() => {
       micPressFired = true;
-      if (!reciteCoachSeen()) {
+      if (reciteBeta && !reciteCoachSeen()) {
         showReciteCoach = true;
         return;
       }
-      const prepared = micPrepared;
-      micPrepared = null;
       if (navigator.vibrate) navigator.vibrate(15);
-      if (prepared) {
-        startRecite('test', prepared);
+      if (reciteBeta) {
+        const prepared = micPrepared;
+        micPrepared = null;
+        if (prepared) {
+          startRecite('test', prepared);
+        } else {
+          reciteState = 'error';
+          reciteError = micPrepareError?.reason || 'failed';
+        }
       } else {
-        reciteState = 'error';
-        reciteError = micPrepareError?.reason || 'failed';
+        micTapAction(); // no beta: hold behaves like tap
       }
     }, LONG_PRESS_TIME);
   }
@@ -599,10 +605,14 @@
   function onMicUp() {
     if (micPressTimer) { clearTimeout(micPressTimer); micPressTimer = null; }
     if (micPressFired) { micPressFired = false; return; }
-    if (!reciteCoachSeen()) {
+    if (reciteBeta && !reciteCoachSeen()) {
       showReciteCoach = true;
       return;
     }
+    micTapAction();
+  }
+
+  function micTapAction() {
     const prepared = micPrepared;
     const prepareError = micPrepareError;
     micPrepared = null;
@@ -790,6 +800,15 @@
     persistState();
   }
 
+  function handleToggleReciteBeta() {
+    reciteBeta = !reciteBeta;
+    localStorage.setItem('quran-recite-test-beta', reciteBeta ? '1' : '0');
+    // Turning beta off ends a running test session so the next tap is follow
+    if (!reciteBeta && reciteMode === 'test' && (reciteState === 'listening' || reciteState === 'loading')) {
+      stopRecite();
+    }
+  }
+
   function goToPage(page, mode = 'restore', opts = {}) {
     if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) stopRecite();
     let target = Math.max(1, Math.min(TOTAL_PAGES, page));
@@ -837,7 +856,7 @@
 
   <footer class="px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-(--bg) border-t border-(--border-secondary) flex flex-col items-center gap-2 shrink-0">
       <div class="text-clamp-page text-(--text-secondary) font-semibold mb-[0.15rem]">{t.page} {formatNumber(activePage, lang)}</div>
-      {#if reciteActive}
+      {#if reciteActive && reciteBeta}
         <div class="flex items-center gap-[2px] bg-[rgba(128,128,128,0.12)] rounded-full p-[3px]" role="tablist" aria-label={t.reciteCoachPick}>
           <button class="px-3 py-1 rounded-full text-xs font-semibold border-none cursor-pointer transition-colors duration-150 {reciteMode === 'follow' ? 'bg-(--text) text-(--bg)' : 'bg-transparent text-(--text-secondary)'}" onclick={() => switchReciteMode('follow')} aria-pressed={reciteMode === 'follow'}>{t.reciteModeFollow}</button>
           <button class="px-3 py-1 rounded-full text-xs font-semibold border-none cursor-pointer transition-colors duration-150 {reciteMode === 'test' ? 'bg-(--text) text-(--bg)' : 'bg-transparent text-(--text-secondary)'}" onclick={() => switchReciteMode('test')} aria-pressed={reciteMode === 'test'}>{t.reciteModeTest}</button>
@@ -999,6 +1018,14 @@
               <option value={l.code} class="bg-(--bg) text-(--text)">{l.name}</option>
             {/each}
           </select>
+        </div>
+
+        <div class="pt-1">
+          <p class="text-xs font-semibold text-(--text-muted) uppercase tracking-[0.5px] mb-2">{t.experimental}</p>
+          <button class="w-full py-3 border-none rounded-lg bg-(--bg-tertiary) text-(--text) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 min-h-[44px]" onclick={handleToggleReciteBeta}>
+            {t.reciteBeta}: {reciteBeta ? t.on : t.off}
+          </button>
+          <p class="text-xs text-(--text-secondary) mt-[6px]">{t.reciteBetaDesc}</p>
         </div>
 
         <button class="w-full py-3 border-none rounded-lg bg-(--bg-tertiary) text-(--text) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 min-h-[44px]" onclick={closeSettings}>{t.close}</button>
