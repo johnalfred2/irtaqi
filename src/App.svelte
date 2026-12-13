@@ -72,6 +72,7 @@
   let micPressTimer = null;
   let micPressFired = false;
   let showReciteCoach = $state(false);
+  let reciteLost = $state(false);
   let mistakeCount = $derived(Object.keys(reciteMarks).length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
@@ -493,6 +494,7 @@
     reciteProgressInfo = null;
     reciteError = null;
     reciteMarks = {};
+    reciteLost = false;
     reciteAbort = new AbortController();
     reciteLastActivity = Date.now();
     // Watchdog: the engine load must show *some* progress every 45 s,
@@ -641,6 +643,8 @@
   function onReciteEvent(e) {
     if (reciteState !== 'listening' && reciteState !== 'loading') return;
     if (e.type === 'position') {
+      // In test mode, tell the reader when the tracker can't find them
+      reciteLost = reciteMode === 'test' && e.state === 'lost';
       // Auto-reveal up to the last recited word
       const ref = e.observed?.[0]?.word;
       if (!ref) return;
@@ -907,8 +911,8 @@
         {#if reciteState === 'loading'}
           <span class="text-(--text-secondary)">{reciteProgressText()}</span>
         {:else if reciteState === 'listening'}
-          <span class="text-(--success)">
-            {reciteMode === 'follow' ? t.reciteFollow : (reciteScoped ? t.reciteListening : t.reciteFree)}
+          <span class={reciteLost ? 'text-[#ffc107]' : 'text-(--success)'}>
+            {reciteLost ? t.reciteOffTrack : (reciteMode === 'follow' ? t.reciteFollow : (reciteScoped ? t.reciteListening : t.reciteFree))}
             {#if mistakeCount > 0}
               <span class="text-(--error)"> &middot; {t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
             {/if}
