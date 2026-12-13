@@ -841,9 +841,13 @@
   function handleToggleReciteBeta() {
     reciteBeta = !reciteBeta;
     localStorage.setItem('quran-recite-test-beta', reciteBeta ? '1' : '0');
-    // Turning beta off ends a running test session so the next tap is follow
-    if (!reciteBeta && reciteMode === 'test' && (reciteState === 'listening' || reciteState === 'loading')) {
-      stopRecite();
+    // Turning beta off ends a running test session and clears any marks
+    if (!reciteBeta) {
+      reciteMarks = {};
+      reciteSkipRanges.clear();
+      if (reciteMode === 'test' && (reciteState === 'listening' || reciteState === 'loading')) {
+        stopRecite();
+      }
     }
   }
 
@@ -857,9 +861,11 @@
   }
 
   function goToPage(page, mode = 'restore', opts = {}) {
+    // Marks are page-scoped: never let them leak onto another page
+    reciteMarks = {};
+    reciteSkipRanges.clear();
+    reciteLastIdx = -1;
     if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) {
-      reciteMarks = {}; // marks are page-scoped
-      reciteSkipRanges.clear();
       stopRecite();
     }
     let target = Math.max(1, Math.min(TOTAL_PAGES, page));
@@ -989,7 +995,7 @@
           </span>
         {:else if reciteState === 'error'}
           <span class="text-(--error)">{reciteErrorText}</span>
-        {:else if reciteState === 'off' && mistakeCount > 0}
+        {:else if reciteState === 'off' && reciteBeta && mistakeCount > 0}
           <span class="text-(--error)">{t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
         {:else if isTouchDevice}
           {t.touchHint}
