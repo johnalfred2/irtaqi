@@ -1,6 +1,7 @@
 // Bridge to the @tilawa/core recitation engine (https://github.com/yazinsai/tilawa).
-// The engine is MIT; its v3 model is NPL-1.2 (non-commercial) — see NOTICE
-// requirements in tilawa's NOTICE.md before shipping commercially.
+// Licences: engine code MIT; the v3 models we load are CC BY 4.0 (attribution
+// required — keep Tilawa credited, e.g. in the about/settings screen).
+// Verified against tilawa's docs/model-card.md (v3 section) and NOTICE.md.
 //
 // Everything here is lazily imported so the ~15 MB SDK chunk and the ONNX
 // runtime never enter the initial bundle: only users who tap "Recite" pay.
