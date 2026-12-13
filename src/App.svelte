@@ -74,7 +74,12 @@
   let showReciteCoach = $state(false);
   let reciteLost = $state(false);
   let reciteBeta = $state(localStorage.getItem('quran-recite-test-beta') === '1');
-  let mistakeCount = $derived(Object.keys(reciteMarks).length);
+  // Suspected (amber) and confirmed (red) marks: page word index -> state.
+  // Skip gaps detected from position jumps are pre-marked as suspected; the
+  // engine's checker confirms or resolves them.
+  const reciteSkipRanges = new Map(); // firstIdx -> lastIdx
+  let reciteLastIdx = -1; // last observed page word index in test mode
+  let mistakeCount = $derived(Object.values(reciteMarks).filter((v) => v === 'confirmed').length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
     reciteError === 'denied' ? t.reciteMicDenied :
@@ -495,6 +500,8 @@
     reciteProgressInfo = null;
     reciteError = null;
     reciteMarks = {};
+    reciteSkipRanges.clear();
+    reciteLastIdx = -1;
     reciteLost = false;
     reciteAbort = new AbortController();
     reciteLastActivity = Date.now();
@@ -547,11 +554,16 @@
     reciteMic = null;
     reciteUnsub = null;
     reciteState = 'off';
-    reciteMarks = {};
     reciteAbort?.abort(new DOMException('Recite stopped', 'AbortError'));
     if (reciteWatchdog) { clearInterval(reciteWatchdog); reciteWatchdog = null; }
     if (unsub) { try { unsub(); } catch (e) { /* already dropped */ } }
-    if (mic) { try { await mic.stop(); } catch (e) { /* already stopped */ } }
+    if (mic) {
+      // Marks are kept after stopping so the reader can review them; the
+      // engine's final decisions (end-of-session) are applied here too.
+      let finalEvents = null;
+      try { finalEvents = await mic.stop(); } catch (e) { /* already stopped */ }
+      if (finalEvents) for (const e of finalEvents) processReciteEvent(e);
+    }
   }
 
   // Mic button gestures: tap = start "follow" mode (or stop), long-press =
@@ -576,23 +588,21 @@
       }
     }
     micPressTimer = setTimeout(() => {
-      micPressFired = true;
       if (reciteBeta && !reciteCoachSeen()) {
+        micPressFired = true;
         showReciteCoach = true;
         return;
       }
+      if (!reciteBeta) return; // non-beta: no hold gesture, tap only
+      micPressFired = true;
       if (navigator.vibrate) navigator.vibrate(15);
-      if (reciteBeta) {
-        const prepared = micPrepared;
-        micPrepared = null;
-        if (prepared) {
-          startRecite('test', prepared);
-        } else {
-          reciteState = 'error';
-          reciteError = micPrepareError?.reason || 'failed';
-        }
+      const prepared = micPrepared;
+      micPrepared = null;
+      if (prepared) {
+        startRecite('test', prepared);
       } else {
-        micTapAction(); // no beta: hold behaves like tap
+        reciteState = 'error';
+        reciteError = micPrepareError?.reason || 'failed';
       }
     }, LONG_PRESS_TIME);
   }
@@ -604,7 +614,11 @@
 
   function onMicUp() {
     if (micPressTimer) { clearTimeout(micPressTimer); micPressTimer = null; }
-    if (micPressFired) { micPressFired = false; return; }
+    if (micPressFired) {
+      micPressFired = false;
+      if (!reciteBeta) micTapAction(); // non-beta: a long press still ends as a tap
+      return;
+    }
     if (reciteBeta && !reciteCoachSeen()) {
       showReciteCoach = true;
       return;
@@ -652,6 +666,10 @@
 
   function onReciteEvent(e) {
     if (reciteState !== 'listening' && reciteState !== 'loading') return;
+    processReciteEvent(e);
+  }
+
+  function processReciteEvent(e) {
     if (e.type === 'position') {
       // In test mode, tell the reader when the tracker can't find them
       reciteLost = reciteMode === 'test' && e.state === 'lost';
@@ -669,24 +687,42 @@
         }
       }
       const idx = wordRefToPageIndex(ref, activeLayout?.ayat);
-      if (idx == null || idx <= activeRevealed) return;
+      if (idx == null) return;
+      // Test mode: the tracked position jumped forward past unrecited words
+      // — pre-mark the whole gap as suspected (amber) until the checker rules
+      if (reciteMode === 'test' && reciteLastIdx >= 0 && idx > reciteLastIdx + 1) {
+        const gapStart = reciteLastIdx + 1;
+        const gapEnd = idx - 1;
+        const next = { ...reciteMarks };
+        for (let i = gapStart; i <= gapEnd; i++) if (!next[i]) next[i] = 'suspected';
+        reciteSkipRanges.set(gapStart, gapEnd);
+        reciteMarks = next;
+      }
+      reciteLastIdx = idx;
+      if (idx <= activeRevealed) return;
       activeRevealed = idx;
       if (!eyeOpen) pageStates.set(activePage, activeRevealed);
       persistState();
     } else if (e.type === 'checker') {
       const idx = wordRefToPageIndex(e.location, activeLayout?.ayat);
       if (idx == null) return;
+      const rangeEnd = reciteSkipRanges.get(idx);
+      const last = rangeEnd != null ? rangeEnd : idx;
       if (e.state === 'confirmed') {
-        reciteMarks = { ...reciteMarks, [idx]: true };
-        // Reveal the marked word so the red mark is visible
-        if (idx > activeRevealed) {
-          activeRevealed = idx;
+        const next = { ...reciteMarks };
+        // skipped_passage points at the first skipped word — mark its whole span
+        for (let i = idx; i <= last; i++) next[i] = 'confirmed';
+        reciteMarks = next;
+        // Reveal the marked span so the marks are visible
+        if (last > activeRevealed) {
+          activeRevealed = last;
           if (!eyeOpen) pageStates.set(activePage, activeRevealed);
           persistState();
         }
-      } else if (e.state === 'resolved' && reciteMarks[idx]) {
+      } else if (e.state === 'resolved' || e.state === 'uncertain') {
         const next = { ...reciteMarks };
-        delete next[idx];
+        for (let i = idx; i <= last; i++) delete next[i];
+        reciteSkipRanges.delete(idx);
         reciteMarks = next;
       }
     }
@@ -810,7 +846,11 @@
   }
 
   function goToPage(page, mode = 'restore', opts = {}) {
-    if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) stopRecite();
+    if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) {
+      reciteMarks = {}; // marks are page-scoped
+      reciteSkipRanges.clear();
+      stopRecite();
+    }
     let target = Math.max(1, Math.min(TOTAL_PAGES, page));
     if (target === activePage) return;
     if (activeLayout && !eyeOpen) {
@@ -938,6 +978,8 @@
           </span>
         {:else if reciteState === 'error'}
           <span class="text-(--error)">{reciteErrorText}</span>
+        {:else if reciteState === 'off' && mistakeCount > 0}
+          <span class="text-(--error)">{t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
         {:else if isTouchDevice}
           {t.touchHint}
         {:else}

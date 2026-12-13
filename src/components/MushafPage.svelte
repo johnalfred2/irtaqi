@@ -35,7 +35,9 @@
       const el = svgContainer.querySelector(`#${CSS.escape(id)}`);
       if (!el) continue;
       const idx = wordIndexMap.get(id);
-      el.classList.toggle('recite-wrong', !!(marksObj && marksObj[idx]));
+      const mark = marksObj && marksObj[idx];
+      el.classList.toggle('recite-wrong', mark === 'confirmed');
+      el.classList.toggle('recite-suspect', mark === 'suspected');
     }
   }
 
@@ -197,5 +199,9 @@
   :global(.svg-container .recite-wrong),
   :global(.svg-container .recite-wrong *) {
     fill: var(--error) !important;
+  }
+  :global(.svg-container .recite-suspect),
+  :global(.svg-container .recite-suspect *) {
+    fill: #ffc107 !important;
   }
 </style>
