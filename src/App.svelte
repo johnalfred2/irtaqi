@@ -9,6 +9,7 @@
   import { clearAllPages, getStoredPageCount } from './lib/storage.js';
   import { TOTAL_PAGES } from './lib/constants.js';
   import { LANGUAGES, getTranslations, formatNumber } from './lib/i18n.js';
+  import { ensureTilawa, buildSession, wordRefToPageIndex, disposeTilawa } from './lib/tilawaApi.js';
   const SWIPE_THRESHOLD = 50;
   const TAP_MAX_DIST = 10;
   const TAP_MAX_TIME = 300;
@@ -52,6 +53,22 @@
   let isDownloaded = $derived(pagesDownloaded >= TOTAL_PAGES);
   let lang = $state(detectInitialLanguage());
   let t = $derived(getTranslations(lang));
+
+  // Recite mode (Tilawa engine): off | loading | listening | error
+  let reciteState = $state('off');
+  let reciteProgress = $state(0);
+  let reciteScoped = $state(true);
+  let reciteMarks = $state({});
+  let reciteError = $state(null);
+  let reciteMic = null;
+  let reciteUnsub = null;
+  let mistakeCount = $derived(Object.keys(reciteMarks).length);
+  let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
+  let reciteErrorText = $derived(
+    reciteError === 'denied' ? t.reciteMicDenied :
+    reciteError === 'unavailable' ? t.reciteMicUnavailable :
+    reciteError === 'insecure' ? t.reciteInsecure : t.reciteFailed
+  );
 
   let menuSurah = $derived(findSurahByPage(targetPage).number);
   let menuJuz = $derived(findJuzByPage(targetPage));
@@ -194,6 +211,8 @@
     document.removeEventListener('visibilitychange', handleVisibility);
     releaseWakeLock();
     flushState();
+    stopRecite();
+    disposeTilawa();
   });
 
   async function acquireWakeLock() {
@@ -396,6 +415,129 @@
     persistState();
   }
 
+  // === Recite mode (Tilawa engine) ===
+
+  // Must run synchronously inside the tap handler so iOS Safari keeps the
+  // user-gesture context for the permission prompt and AudioContext. Mirrors
+  // @tilawa/core's prepareMicrophone (same constraints and prepared shape),
+  // so listen(session, { prepared }) accepts it after the engine loads.
+  function syncPrepareMic() {
+    const devices = navigator.mediaDevices;
+    if (!devices?.getUserMedia) {
+      if (window.isSecureContext === false) throw { reason: 'insecure' };
+      throw { reason: 'unavailable' };
+    }
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    const context = new AudioCtor();
+    void context.resume().catch(() => {});
+    const stream = devices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    stream.catch(() => {});
+    let released = false;
+    return {
+      context,
+      stream,
+      release() {
+        if (released) return;
+        released = true;
+        void stream.then((s) => s.getTracks().forEach((tr) => tr.stop()), () => {});
+        void context.close().catch(() => {});
+      },
+    };
+  }
+
+  function toggleRecite() {
+    if (reciteState === 'listening' || reciteState === 'loading') {
+      stopRecite();
+      return;
+    }
+    startRecite();
+  }
+
+  function startRecite() {
+    let prepared;
+    try {
+      prepared = syncPrepareMic();
+    } catch (e) {
+      reciteState = 'error';
+      reciteError = e?.reason || 'failed';
+      return;
+    }
+    reciteState = 'loading';
+    reciteProgress = 0;
+    reciteError = null;
+    reciteMarks = {};
+    runRecite(prepared);
+  }
+
+  async function runRecite(prepared) {
+    try {
+      const tilawa = await ensureTilawa((p) => { reciteProgress = p.fraction; });
+      if (reciteState !== 'loading') { prepared.release(); return; }
+      if (!activeLayout) throw { reason: 'failed' };
+      const { session, scoped } = buildSession(tilawa, activeLayout.ayat);
+      reciteScoped = scoped;
+      reciteUnsub = session.subscribe(onReciteEvent);
+      const mic = await tilawa.listen(session, { prepared });
+      if (reciteState !== 'loading') {
+        // User toggled off while the engine was loading
+        try { await mic.stop(); } catch (e) { /* already stopped */ }
+        return;
+      }
+      reciteMic = mic;
+      reciteState = 'listening';
+    } catch (e) {
+      prepared?.release();
+      if (reciteState === 'loading') {
+        reciteState = 'error';
+        reciteError = e?.reason || 'failed';
+        console.error('Recite failed', e);
+      }
+    }
+  }
+
+  async function stopRecite() {
+    const mic = reciteMic;
+    const unsub = reciteUnsub;
+    reciteMic = null;
+    reciteUnsub = null;
+    reciteState = 'off';
+    reciteMarks = {};
+    if (unsub) { try { unsub(); } catch (e) { /* already dropped */ } }
+    if (mic) { try { await mic.stop(); } catch (e) { /* already stopped */ } }
+  }
+
+  function onReciteEvent(e) {
+    if (reciteState !== 'listening' && reciteState !== 'loading') return;
+    if (e.type === 'position') {
+      // Auto-reveal up to the last recited word
+      const ref = e.observed?.[0]?.word;
+      if (!ref) return;
+      const idx = wordRefToPageIndex(ref, activeLayout?.ayat);
+      if (idx == null || idx <= activeRevealed) return;
+      activeRevealed = idx;
+      if (!eyeOpen) pageStates.set(activePage, activeRevealed);
+      persistState();
+    } else if (e.type === 'checker') {
+      const idx = wordRefToPageIndex(e.location, activeLayout?.ayat);
+      if (idx == null) return;
+      if (e.state === 'confirmed') {
+        reciteMarks = { ...reciteMarks, [idx]: true };
+        // Reveal the marked word so the red mark is visible
+        if (idx > activeRevealed) {
+          activeRevealed = idx;
+          if (!eyeOpen) pageStates.set(activePage, activeRevealed);
+          persistState();
+        }
+      } else if (e.state === 'resolved' && reciteMarks[idx]) {
+        const next = { ...reciteMarks };
+        delete next[idx];
+        reciteMarks = next;
+      }
+    }
+  }
+
   function openNavMenu() {
     targetPage = activePage;
     showNavMenu = true;
@@ -505,6 +647,7 @@
   }
 
   function goToPage(page, mode = 'restore') {
+    if (reciteState === 'listening' || reciteState === 'loading') stopRecite();
     let target = Math.max(1, Math.min(TOTAL_PAGES, page));
     if (target === activePage) return;
     if (activeLayout && !eyeOpen) {
@@ -544,7 +687,7 @@
     ontouchend={onTouchEnd}
   >
     <div class="relative flex-1 w-full min-h-0">
-      <MushafPage pageNumber={activePage} revealedUpto={activeRevealed} onLoaded={onPageLoaded} {t} {lang} />
+      <MushafPage pageNumber={activePage} revealedUpto={activeRevealed} onLoaded={onPageLoaded} marks={reciteMarks} {t} {lang} />
     </div>
   </div>
 
@@ -556,6 +699,24 @@
             <circle cx="12" cy="12" r="10"/>
             <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor"/>
           </svg>
+        </button>
+        <button
+          class="btn-clamp-bottom rounded-full border-none text-(--text-nav) flex items-center justify-center cursor-pointer backdrop-blur-[6px] transition-[background] duration-150 active:bg-[rgba(128,128,128,0.25)] {reciteActive ? 'bg-[rgba(76,175,80,0.25)] text-(--success)' : 'bg-[rgba(128,128,128,0.12)]'} {reciteState === 'listening' ? 'animate-pulse' : ''}"
+          onclick={toggleRecite}
+          title={reciteActive ? t.reciteStop : t.recite}
+        >
+          {#if reciteActive}
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="none">
+              <rect x="7" y="7" width="10" height="10" rx="2"/>
+            </svg>
+          {:else}
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+          {/if}
         </button>
         <button class="btn-clamp-bottom rounded-full border-none bg-[rgba(128,128,128,0.12)] text-(--text-nav) flex items-center justify-center cursor-pointer backdrop-blur-[6px] transition-[background] duration-150 active:bg-[rgba(128,128,128,0.25)]" onclick={handleToggleAll} title={eyeOpen ? t.hideAll : t.showAll}>
           {#if eyeOpen}
@@ -593,7 +754,18 @@
         </button>
       </div>
       <div class="text-clamp-hint text-(--text-muted) text-center leading-[1.4]">
-        {#if isTouchDevice}
+        {#if reciteState === 'loading'}
+          <span class="text-(--text-secondary)">{t.reciteModel} {Math.round(reciteProgress * 100)}%</span>
+        {:else if reciteState === 'listening'}
+          <span class="text-(--success)">
+            {reciteScoped ? t.reciteListening : t.reciteFree}
+            {#if mistakeCount > 0}
+              <span class="text-(--error)"> &middot; {t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
+            {/if}
+          </span>
+        {:else if reciteState === 'error'}
+          <span class="text-(--error)">{reciteErrorText}</span>
+        {:else if isTouchDevice}
           {t.touchHint}
         {:else}
           <span><kbd class="bg-(--bg-tertiary) border border-(--border) rounded px-[5px] py-[1px] font-mono text-clamp-kbd text-(--text)">Space</kbd>/<kbd class="bg-(--bg-tertiary) border border-(--border) rounded px-[5px] py-[1px] font-mono text-clamp-kbd text-(--text)">&larr;</kbd> {t.nextWord} &middot;</span>

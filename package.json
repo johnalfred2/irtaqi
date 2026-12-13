@@ -24,6 +24,8 @@
     "@capacitor/android": "^8.4.1",
     "@capacitor/cli": "8.7.1",
     "@capacitor/core": "^8.4.1",
-    "@capacitor/filesystem": "^8.1.2"
+    "@capacitor/filesystem": "^8.1.2",
+    "@tilawa/core": "2.4.0",
+    "onnxruntime-web": "1.30.0"
   }
 }

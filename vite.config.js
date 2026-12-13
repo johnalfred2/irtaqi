@@ -12,6 +12,8 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,json}'],
+        // The Tilawa engine chunk (recite mode) is fetched on demand, not precached
+        globIgnores: ['**/web-*.js'],
       },
     }),
   ],

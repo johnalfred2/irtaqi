@@ -2,7 +2,7 @@
   import { fetchPageSVG, parsePageSVG } from '../lib/svgApi.js';
   import { formatNumber } from '../lib/i18n.js';
 
-  let { pageNumber = 1, revealedUpto = -1, onLoaded = null, t = null, lang = 'en' } = $props();
+  let { pageNumber = 1, revealedUpto = -1, onLoaded = null, t = null, lang = 'en', marks = null } = $props();
 
   let svgContainer = $state(null);
   let wordIds = $state([]);
@@ -21,6 +21,24 @@
     applyReveal(revealedUpto);
   });
 
+  // Red marks for recitation mistakes: object identity changes trigger a re-apply.
+  let lastMarks = null;
+  $effect(() => {
+    applyMarks(marks);
+  });
+
+  function applyMarks(marksObj) {
+    if (!svgContainer || wordIds.length === 0) return;
+    if (lastMarks === marksObj) return;
+    lastMarks = marksObj;
+    for (const id of wordIds) {
+      const el = svgContainer.querySelector(`#${CSS.escape(id)}`);
+      if (!el) continue;
+      const idx = wordIndexMap.get(id);
+      el.classList.toggle('recite-wrong', !!(marksObj && marksObj[idx]));
+    }
+  }
+
   async function loadPage(num) {
     loadingPage = num;
     cleanupObserver();
@@ -37,6 +55,7 @@
       wordIds = [];
       wordIndexMap = new Map();
       lastUpto = -2;
+      lastMarks = null;
       svgContainer.innerHTML = new XMLSerializer().serializeToString(doc.documentElement);
       requestAnimationFrame(() => {
         cropToContent(svgContainer);
@@ -170,3 +189,13 @@
   {/if}
   <div class="svg-container" bind:this={svgContainer}></div>
 </div>
+
+<style>
+  /* The SVG is injected via innerHTML, so the selectors must be :global.
+     A fill rule on the group and all its children overrides the SVG's
+     presentation attributes (lowest CSS priority). */
+  :global(.svg-container .recite-wrong),
+  :global(.svg-container .recite-wrong *) {
+    fill: var(--error) !important;
+  }
+</style>

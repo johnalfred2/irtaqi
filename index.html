@@ -10,10 +10,11 @@
     <meta name="theme-color" content="#000000" />
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'none';
-      script-src 'self' 'sha256-7dv+R5hRGxsIf/heLh1XFTylcc0JKp2ZNKY0OPbbPVo=';
+      script-src 'self' 'sha256-7dv+R5hRGxsIf/heLh1XFTylcc0JKp2ZNKY0OPbbPVo=' 'wasm-unsafe-eval' blob: https://tilawa.dev;
       style-src 'self' 'unsafe-inline';
       img-src 'self' data: https://raw.githubusercontent.com;
-      connect-src 'self' https://raw.githubusercontent.com;
+      connect-src 'self' https://raw.githubusercontent.com https://tilawa.dev;
+      worker-src 'self' blob:;
       font-src 'self';
       manifest-src 'self';
       frame-src 'none';
