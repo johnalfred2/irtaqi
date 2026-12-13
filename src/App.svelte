@@ -955,6 +955,11 @@
         </div>
 
         <button class="w-full py-3 border-none rounded-lg bg-(--bg-tertiary) text-(--text) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 min-h-[44px]" onclick={closeSettings}>{t.close}</button>
+
+        <p class="text-[11px] text-(--text-muted) text-center leading-[1.5] mt-1">
+          {t.reciteCredit}
+          <a class="text-(--text-secondary) underline underline-offset-2" href="https://tilawa.dev" target="_blank" rel="noopener">Tilawa</a>
+        </p>
       </div>
     </div>
   {/if}
