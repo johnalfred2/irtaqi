@@ -71,6 +71,7 @@
   let micPrepareError = null;
   let micPressTimer = null;
   let micPressFired = false;
+  let showReciteCoach = $state(false);
   let mistakeCount = $derived(Object.keys(reciteMarks).length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
@@ -553,17 +554,29 @@
   // Mic button gestures: tap = start "follow" mode (or stop), long-press =
   // start "test this page" mode (mistake flagging). The mic must be opened
   // synchronously at pointerdown (inside the gesture) so iOS Safari allows it.
+  function reciteCoachSeen() {
+    return localStorage.getItem('quran-recite-coach') === '1';
+  }
+
   function onMicDown() {
     micPressFired = false;
     micPrepareError = null;
-    try {
-      micPrepared = syncPrepareMic();
-    } catch (e) {
-      micPrepared = null;
-      micPrepareError = e;
+    if (!reciteCoachSeen()) {
+      micPrepared = null; // coach first, mic later
+    } else {
+      try {
+        micPrepared = syncPrepareMic();
+      } catch (e) {
+        micPrepared = null;
+        micPrepareError = e;
+      }
     }
     micPressTimer = setTimeout(() => {
       micPressFired = true;
+      if (!reciteCoachSeen()) {
+        showReciteCoach = true;
+        return;
+      }
       const prepared = micPrepared;
       micPrepared = null;
       if (navigator.vibrate) navigator.vibrate(15);
@@ -584,6 +597,10 @@
   function onMicUp() {
     if (micPressTimer) { clearTimeout(micPressTimer); micPressTimer = null; }
     if (micPressFired) { micPressFired = false; return; }
+    if (!reciteCoachSeen()) {
+      showReciteCoach = true;
+      return;
+    }
     const prepared = micPrepared;
     const prepareError = micPrepareError;
     micPrepared = null;
@@ -599,6 +616,26 @@
       reciteState = 'error';
       reciteError = prepareError?.reason || 'failed';
     }
+  }
+
+  /** Switch the recite mode while idle or live (restarts a running session). */
+  function switchReciteMode(mode) {
+    if (mode === reciteMode && reciteState === 'off') return;
+    reciteMode = mode;
+    if (reciteState === 'listening' || reciteState === 'loading') {
+      startRecite(mode); // startRecite stops the running session first
+    }
+  }
+
+  function coachStart(mode) {
+    localStorage.setItem('quran-recite-coach', '1');
+    showReciteCoach = false;
+    startRecite(mode);
+  }
+
+  function coachClose() {
+    localStorage.setItem('quran-recite-coach', '1');
+    showReciteCoach = false;
   }
 
   function onReciteEvent(e) {
@@ -796,6 +833,12 @@
 
   <footer class="px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-(--bg) border-t border-(--border-secondary) flex flex-col items-center gap-2 shrink-0">
       <div class="text-clamp-page text-(--text-secondary) font-semibold mb-[0.15rem]">{t.page} {formatNumber(activePage, lang)}</div>
+      {#if reciteActive}
+        <div class="flex items-center gap-[2px] bg-[rgba(128,128,128,0.12)] rounded-full p-[3px]" role="tablist" aria-label={t.reciteCoachPick}>
+          <button class="px-3 py-1 rounded-full text-xs font-semibold border-none cursor-pointer transition-colors duration-150 {reciteMode === 'follow' ? 'bg-(--text) text-(--bg)' : 'bg-transparent text-(--text-secondary)'}" onclick={() => switchReciteMode('follow')} aria-pressed={reciteMode === 'follow'}>{t.reciteModeFollow}</button>
+          <button class="px-3 py-1 rounded-full text-xs font-semibold border-none cursor-pointer transition-colors duration-150 {reciteMode === 'test' ? 'bg-(--text) text-(--bg)' : 'bg-transparent text-(--text-secondary)'}" onclick={() => switchReciteMode('test')} aria-pressed={reciteMode === 'test'}>{t.reciteModeTest}</button>
+        </div>
+      {/if}
       <div class="flex items-center gap-4">
         <button class="btn-clamp-bottom rounded-full border-none bg-[rgba(128,128,128,0.12)] text-(--text-nav) flex items-center justify-center cursor-pointer backdrop-blur-[6px] transition-[background] duration-150 active:bg-[rgba(128,128,128,0.25)]" onclick={openNavMenu} title={t.openNav}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -865,7 +908,7 @@
           <span class="text-(--text-secondary)">{reciteProgressText()}</span>
         {:else if reciteState === 'listening'}
           <span class="text-(--success)">
-            {reciteMode === 'follow' ? t.reciteFollow : t.reciteListening}
+            {reciteMode === 'follow' ? t.reciteFollow : (reciteScoped ? t.reciteListening : t.reciteFree)}
             {#if mistakeCount > 0}
               <span class="text-(--error)"> &middot; {t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
             {/if}
@@ -960,6 +1003,20 @@
           {t.reciteCredit}
           <a class="text-(--text-secondary) underline underline-offset-2" href="https://tilawa.dev" target="_blank" rel="noopener">Tilawa</a>
         </p>
+      </div>
+    </div>
+  {/if}
+
+  {#if showReciteCoach}
+    <div class="fixed inset-0 backdrop-blur-[6px] bg-[rgba(0,0,0,0.25)] flex items-center justify-center z-100 p-4 light:bg-[rgba(255,255,255,0.25)]" onclick={coachClose} onkeydown={(e) => e.key === 'Escape' && coachClose()} role="presentation">
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <div class="max-w-[400px] w-full bg-(--bg-secondary) border border-(--border) rounded-xl p-5 pb-4 shadow-[0_8px_32px_var(--card-shadow)] flex flex-col gap-3" tabindex="-1" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <h2 class="m-0 text-lg font-semibold text-(--text)">{t.reciteCoachTitle}</h2>
+        <p class="text-sm text-(--text-secondary) leading-[1.5] my-0">{t.reciteCoachIntro}</p>
+        <p class="text-xs font-semibold text-(--text-muted) uppercase tracking-[0.5px] my-0">{t.reciteCoachPick}</p>
+        <button class="w-full py-3 border-none rounded-lg bg-(--text) text-(--bg) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 active:opacity-70 min-h-[44px]" onclick={() => coachStart('follow')}>{t.reciteModeFollow}</button>
+        <button class="w-full py-3 border-none rounded-lg bg-(--bg-tertiary) text-(--text) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 min-h-[44px]" onclick={() => coachStart('test')}>{t.reciteModeTest}</button>
+        <button class="w-full py-2 border-none rounded-lg bg-transparent text-(--text-muted) text-xs cursor-pointer min-h-[36px]" onclick={coachClose}>{t.notNow}</button>
       </div>
     </div>
   {/if}
