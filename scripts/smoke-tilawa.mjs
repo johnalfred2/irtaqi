@@ -46,7 +46,7 @@ function onReciteEvent(e) {
 const tilawa = await createTilawa(); // Node default tier: full (68 MB), cached in ~/.cache/tilawa
 console.log('Engine ready:', tilawa.model.id, '| backend:', tilawa.model.backend);
 
-const { session, scoped } = buildSession(tilawa, ayat);
+const { session, scoped } = buildSession(tilawa, 'test', ayat);
 console.log('Session:', session.mode, '| scoped:', scoped, '| passage:', JSON.stringify(session.passage ? { s: session.passage.surah, from: session.passage.fromAyah, to: session.passage.toAyah } : null));
 
 session.subscribe((e) => {

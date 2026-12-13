@@ -79,6 +79,8 @@ const strings = {
     reciteStageReference: 'Recitation reference',
     reciteWarmup: 'Preparing engine...',
     reciteTimeout: 'Download stalled. Check your connection (or Brave shields) and try again.',
+    reciteFollow: 'Following you \u2014 recite any passage, pages turn themselves',
+    reciteFollowTitle: 'Recite \u2014 follow anywhere (hold: test this page)',
     reciteMistakes: '{n} mistake(s) marked in red',
   },
 
@@ -156,6 +158,8 @@ const strings = {
     reciteStageReference: 'مرجع التلاوة',
     reciteWarmup: 'جاري تحضير المحرك...',
     reciteTimeout: 'توقف التنزيل. تحقق من الاتصال وحاول مرة أخرى.',
+    reciteFollow: '\u0623\u062a\u0627\u0628\u0639\u0643 \u2014 \u0627\u0631\u062a\u0644 \u0623\u064a \u0645\u0642\u0637\u0639\u060c \u0648\u0627\u0644\u0635\u0641\u062d\u0627\u062a \u062a\u062a\u0642\u0644\u0628 \u0644\u0627\u0646\u0641\u0633\u0647\u0627',
+    reciteFollowTitle: '\u0631\u062a\u0651\u0644 (\u0627\u0636\u063a\u0637 \u0645\u0637\u0648\u0644\u0627\u064b: \u0627\u062e\u062a\u0628\u0627\u0631 \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062d\u0629)',
     reciteMistakes: '\u062a\u0645 \u062a\u062d\u062f\u064a\u062f {n} \u062e\u0637\u0623 \u0628\u0627\u0644\u0644\u0648\u0646 \u0627\u0644\u0623\u062d\u0645\u0631',
   },
 
@@ -233,6 +237,8 @@ const strings = {
     reciteStageReference: 'Okuma referansı',
     reciteWarmup: 'Motor hazırlanıyor...',
     reciteTimeout: 'İndirme durdu. Bağlantınızı kontrol edip tekrar deneyin.',
+    reciteFollow: 'Seni takip ediyorum \u2014 istedi\u011fin yeri oku, sayfalar kendili\u011finden d\u00f6ner',
+    reciteFollowTitle: 'Oku (bas\u0131l\u0131 tut: bu sayfay\u0131 test et)',
     reciteMistakes: '{n} hata k\u0131rm\u0131z\u0131 i\u015faretlendi',
   },
 };

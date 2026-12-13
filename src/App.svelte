@@ -10,6 +10,7 @@
   import { TOTAL_PAGES } from './lib/constants.js';
   import { LANGUAGES, getTranslations, formatNumber } from './lib/i18n.js';
   import { ensureTilawa, buildSession, wordRefToPageIndex, disposeTilawa } from './lib/tilawaApi.js';
+  import { ayahToPage } from './lib/pageMap.js';
   const SWIPE_THRESHOLD = 50;
   const TAP_MAX_DIST = 10;
   const TAP_MAX_TIME = 300;
@@ -56,6 +57,7 @@
 
   // Recite mode (Tilawa engine): off | loading | listening | error
   let reciteState = $state('off');
+  let reciteMode = $state('follow'); // 'follow' = track anywhere, turn pages | 'test' = mistake-check this page
   let reciteProgressInfo = $state(null); // { stage, loaded, total, fraction, fromCache }
   let reciteScoped = $state(true);
   let reciteMarks = $state({});
@@ -65,6 +67,10 @@
   let reciteAbort = null;
   let reciteLastActivity = 0;
   let reciteWatchdog = null;
+  let micPrepared = null;
+  let micPrepareError = null;
+  let micPressTimer = null;
+  let micPressFired = false;
   let mistakeCount = $derived(Object.keys(reciteMarks).length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
@@ -462,23 +468,26 @@
     };
   }
 
-  function toggleRecite() {
+  function toggleRecite(mode = 'follow') {
     if (reciteState === 'listening' || reciteState === 'loading') {
       stopRecite();
       return;
     }
-    startRecite();
+    startRecite(mode);
   }
 
-  function startRecite() {
-    let prepared;
-    try {
-      prepared = syncPrepareMic();
-    } catch (e) {
-      reciteState = 'error';
-      reciteError = e?.reason || 'failed';
-      return;
+  function startRecite(mode = 'follow', prepared = null) {
+    if (reciteState === 'listening' || reciteState === 'loading') stopRecite();
+    if (!prepared) {
+      try {
+        prepared = syncPrepareMic();
+      } catch (e) {
+        reciteState = 'error';
+        reciteError = e?.reason || 'failed';
+        return;
+      }
     }
+    reciteMode = mode;
     reciteState = 'loading';
     reciteProgressInfo = null;
     reciteError = null;
@@ -503,7 +512,7 @@
       }, signal);
       if (reciteState !== 'loading') { prepared.release(); return; }
       if (!activeLayout) throw { reason: 'failed' };
-      const { session, scoped } = buildSession(tilawa, activeLayout.ayat);
+      const { session, scoped } = buildSession(tilawa, reciteMode, activeLayout.ayat);
       reciteScoped = scoped;
       reciteUnsub = session.subscribe(onReciteEvent);
       const mic = await tilawa.listen(session, { prepared });
@@ -541,12 +550,73 @@
     if (mic) { try { await mic.stop(); } catch (e) { /* already stopped */ } }
   }
 
+  // Mic button gestures: tap = start "follow" mode (or stop), long-press =
+  // start "test this page" mode (mistake flagging). The mic must be opened
+  // synchronously at pointerdown (inside the gesture) so iOS Safari allows it.
+  function onMicDown() {
+    micPressFired = false;
+    micPrepareError = null;
+    try {
+      micPrepared = syncPrepareMic();
+    } catch (e) {
+      micPrepared = null;
+      micPrepareError = e;
+    }
+    micPressTimer = setTimeout(() => {
+      micPressFired = true;
+      const prepared = micPrepared;
+      micPrepared = null;
+      if (navigator.vibrate) navigator.vibrate(15);
+      if (prepared) {
+        startRecite('test', prepared);
+      } else {
+        reciteState = 'error';
+        reciteError = micPrepareError?.reason || 'failed';
+      }
+    }, LONG_PRESS_TIME);
+  }
+
+  function onMicCancel() {
+    if (micPressTimer) { clearTimeout(micPressTimer); micPressTimer = null; }
+    if (micPrepared) { micPrepared.release(); micPrepared = null; }
+  }
+
+  function onMicUp() {
+    if (micPressTimer) { clearTimeout(micPressTimer); micPressTimer = null; }
+    if (micPressFired) { micPressFired = false; return; }
+    const prepared = micPrepared;
+    const prepareError = micPrepareError;
+    micPrepared = null;
+    micPrepareError = null;
+    if (reciteState === 'listening' || reciteState === 'loading') {
+      prepared?.release();
+      stopRecite();
+      return;
+    }
+    if (prepared) {
+      startRecite('follow', prepared);
+    } else {
+      reciteState = 'error';
+      reciteError = prepareError?.reason || 'failed';
+    }
+  }
+
   function onReciteEvent(e) {
     if (reciteState !== 'listening' && reciteState !== 'loading') return;
     if (e.type === 'position') {
       // Auto-reveal up to the last recited word
       const ref = e.observed?.[0]?.word;
       if (!ref) return;
+      // Follow mode: when the reciter moves off this page (next surah, next
+      // page, or a different surah entirely), navigate to their page and
+      // keep the session running. Reveal resumes once the page has loaded.
+      if (reciteMode === 'follow') {
+        const page = ayahToPage(ref.surah, ref.ayah);
+        if (page && page !== activePage) {
+          goToPage(page, 'fresh', { keepRecite: true });
+          return;
+        }
+      }
       const idx = wordRefToPageIndex(ref, activeLayout?.ayat);
       if (idx == null || idx <= activeRevealed) return;
       activeRevealed = idx;
@@ -679,8 +749,8 @@
     persistState();
   }
 
-  function goToPage(page, mode = 'restore') {
-    if (reciteState === 'listening' || reciteState === 'loading') stopRecite();
+  function goToPage(page, mode = 'restore', opts = {}) {
+    if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) stopRecite();
     let target = Math.max(1, Math.min(TOTAL_PAGES, page));
     if (target === activePage) return;
     if (activeLayout && !eyeOpen) {
@@ -735,8 +805,12 @@
         </button>
         <button
           class="btn-clamp-bottom rounded-full border-none text-(--text-nav) flex items-center justify-center cursor-pointer backdrop-blur-[6px] transition-[background] duration-150 active:bg-[rgba(128,128,128,0.25)] {reciteActive ? 'bg-[rgba(76,175,80,0.25)] text-(--success)' : 'bg-[rgba(128,128,128,0.12)]'} {reciteState === 'listening' ? 'animate-pulse' : ''}"
-          onclick={toggleRecite}
-          title={reciteActive ? t.reciteStop : t.recite}
+          onpointerdown={onMicDown}
+          onpointerup={onMicUp}
+          onpointerleave={onMicCancel}
+          onpointercancel={onMicCancel}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRecite('follow'); } }}
+          title={reciteActive ? t.reciteStop : t.reciteFollowTitle}
         >
           {#if reciteActive}
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="none">
@@ -791,7 +865,7 @@
           <span class="text-(--text-secondary)">{reciteProgressText()}</span>
         {:else if reciteState === 'listening'}
           <span class="text-(--success)">
-            {reciteScoped ? t.reciteListening : t.reciteFree}
+            {reciteMode === 'follow' ? t.reciteFollow : t.reciteListening}
             {#if mistakeCount > 0}
               <span class="text-(--error)"> &middot; {t.reciteMistakes.replace('{n}', formatNumber(mistakeCount, lang))}</span>
             {/if}

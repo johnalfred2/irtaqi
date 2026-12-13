@@ -49,29 +49,33 @@ export async function disposeTilawa() {
 }
 
 /**
- * Build a session for the ayat currently on screen.
- * Tilawa's declared passages are single-surah, so pages that span a surah
- * boundary fall back to free recitation (word tracking still works, but no
- * mistake flagging).
+ * Build a session for the requested recite mode.
+ *
+ * - 'follow': free recitation — the tracker locates the reciter anywhere in
+ *   the Quran (page turns and reveal follow along; no mistake flagging,
+ *   since tilawa judges mistakes against a declared passage only).
+ * - 'test': a declared passage for the ayat currently on screen, enabling
+ *   memorization-mistake flagging. Tilawa passages are single-surah, so
+ *   pages spanning a surah boundary fall back to free recitation.
  *
  * @param {import('@tilawa/core').Tilawa} tilawa
- * @param {{ key: string, startWord: number, endWord: number }[]} ayat
+ * @param {'follow'|'test'} mode
+ * @param {{ key: string, startWord: number, endWord: number }[]} [ayat]
  */
-export function buildSession(tilawa, ayat) {
+export function buildSession(tilawa, mode, ayat) {
   const policy = { confirm: { after: 'next-word' } };
-  if (!ayat || ayat.length === 0) {
-    return { session: tilawa.startFreeRecitation(policy), scoped: false };
-  }
-  const first = ayat[0].key.split(':').map(Number);
-  const last = ayat[ayat.length - 1].key.split(':').map(Number);
-  if (first[0] === last[0]) {
-    return {
-      session: tilawa.startMemorization(
-        { surah: first[0], fromAyah: first[1], toAyah: last[1] },
-        policy,
-      ),
-      scoped: true,
-    };
+  if (mode === 'test' && ayat && ayat.length > 0) {
+    const first = ayat[0].key.split(':').map(Number);
+    const last = ayat[ayat.length - 1].key.split(':').map(Number);
+    if (first[0] === last[0]) {
+      return {
+        session: tilawa.startMemorization(
+          { surah: first[0], fromAyah: first[1], toAyah: last[1] },
+          policy,
+        ),
+        scoped: true,
+      };
+    }
   }
   return { session: tilawa.startFreeRecitation(policy), scoped: false };
 }
