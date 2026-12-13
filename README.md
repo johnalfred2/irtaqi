@@ -8,7 +8,7 @@
   <img src="public/screenshots/demo-phone.png" alt="Irtaqi screenshot" width="320">
 </p>
 
-A free, open-source, private Quran memorization app that displays pixel-exact Madani Mushaf pages and lets you hide/reveal words one by one.
+A free, open-source, private Quran memorization app: pixel-exact Madani Mushaf pages, word-by-word active recall — and now your own voice drives the page.
 
 ## The Vision & Meaning
 
@@ -19,32 +19,41 @@ This project and its name are inspired by the beautiful narration of the Prophet
 
 ## The Problem
 
-Hiding words with a hand is impractical, and existing apps that do this are either subscription-based, closed-source, or both. This app exists to give the Ummah a forever-free, privacy-respecting alternative.
+Hiding words with a hand is impractical, and existing apps that do this are either subscription-based, closed-source, or both. This app exists to give the Ummah a forever-free, privacy-respecting alternative — and to listen while you recite, without your voice ever leaving your device.
 
 ## How it works
 
 Each Quran page is rendered from the official Madani Mushaf SVG artwork (not a font). Every word on the page is a separate identifiable element. A single counter (`revealedUpto`) controls visibility — words at or below the counter are shown; anything above is hidden.
 
+### Reveal mode (manual)
+
 - Tap to reveal the next word
-- Tap again to reveal another
 - Long-press to reveal a full ayah at once
 - Toggle the eye button to show or hide everything instantly
 
-Your progress is saved per-page and persists between sessions. Arabic text only — no translations, no audio, no distractions.
+### Recite mode (v0.3.0) — your voice drives the page
+
+Irtaqi listens to your recitation entirely on-device (powered by the open-source [Tilawa](https://tilawa.dev) engine):
+
+- **Tap the mic — follow anywhere:** recite any passage and the page reveals each word as you recite it. Finish a surah and keep going — the next page turns itself. Start reciting a different surah entirely — the app follows you there. (First use downloads the listening model once, ~25–68 MB depending on device; then it works fully offline.)
+- **Hold the mic — test this page:** recite the current page from memory; wrong, missed and skipped words are marked in red as they're confirmed, and self-corrections clear their own mark.
+
+Your progress is saved per-page and persists between sessions. Arabic text only — no translations, no distractions. Your audio is never uploaded; the engine's telemetry is disabled.
 
 ## Features
 
-- **Manual active recall:** Reveal or hide individual words, ayahs, or the entire page
-- **Pixel-perfect Mushaf:** Rendered from the MushafDatabase ligature-based SVG files — the same artwork used in printed Madani Mushafs
-- **Global toggles:** Show/hide all words, dark/light theme
-- **Settings menu:** Download all pages for offline use, delete cached data, switch theme
-- **Navigation overlay:** Jump to any surah, juz, or page number
-- **Keyboard shortcuts:** Desktop and laptop users can navigate entirely by keyboard
-- **PWA with install banner:** Install as a standalone app on any device
-- **Update notifications:** Automatically notified when a new version is available
-- **Fully offline:** SVGs are downloaded once, then everything works without internet
-- **Minimalist design:** Full-screen SVG, no scrolling, friction-free focus
-- **Privacy-first:** No accounts, no analytics, no data collection
+- **Manual active recall:** reveal or hide individual words, ayahs, or the entire page
+- **Recite from memory (offline, on-device):** follow-anywhere tracking with automatic page turns, or page-scoped mistake checking
+- **Pixel-perfect Mushaf:** rendered from the MushafDatabase ligature-based SVG files — the same artwork used in printed Madani Mushafs
+- **Global toggles:** show/hide all words, dark/light theme
+- **Settings menu:** download all pages for offline use, delete cached data, switch theme
+- **Navigation overlay:** jump to any surah, juz, or page number
+- **Keyboard shortcuts:** desktop and laptop users can navigate entirely by keyboard
+- **PWA with install banner:** install as a standalone app on any device
+- **Update notifications:** automatically notified when a new version is available
+- **Fully offline:** SVGs and the recitation model are downloaded once, then everything works without internet
+- **Minimalist design:** full-screen SVG, no scrolling, friction-free focus
+- **Privacy-first:** no accounts, no analytics, no data collection; recitation audio never leaves the device
 
 ## Install
 
@@ -71,18 +80,20 @@ Your progress is saved per-page and persists between sessions. Arabic text only 
 ## Tech Stack
 
 - **Frontend:** Svelte 5 + Vite
+- **Recitation engine:** [@tilawa/core](https://github.com/yazinsai/tilawa) + onnxruntime-web (loaded on demand; the engine and model never enter the initial bundle)
+- **Tests:** Vitest (`src/lib/*.test.js`); a headless engine smoke test lives in `scripts/smoke-tilawa.mjs`
 - **Mobile:** Capacitor (wraps the web app as a native Android APK)
-- **Storage:** Browser Cache API for offline SVGs, localStorage for progress
+- **Storage:** Browser Cache API for offline SVGs and the recitation model, localStorage for progress
 - **Deployment:** GitHub Actions → GitHub Pages (auto-deploy on push)
-- **SVG source:** [MushafDatabase Ligature-Based SVG Project](https://github.com/mushafdatabase/MushafDatabase-Ligature-Based-SVG)
+- **SVG source:** [MushafDatabase Ligature-Based SVG Project](https://github.com/mushafdatabase/MushafDatabase-Ligature-Based-SVG) (pinned to a commit SHA)
 
 ## Roadmap
 
 These are future directions, not commitments — the core app is already usable as-is.
 
-- **Current:** Manual word-by-word reveal, page navigation, per-page progress, eye toggle, dark/light theme, settings menu, PWA support, keyboard shortcuts, navigation overlay
-- **Next:** Automatic ayah-timed mode for hands-free memorization review sessions
-- **Further out:** Highlighting common mistake patterns, smarter review scheduling
+- **Shipped (v0.3.0):** word-by-word reveal, recite mode (follow-anywhere + page testing), automatic page turns, per-page progress, PWA support
+- **Next:** interface redesign, session review (mistake marks that survive the session), revision scheduling
+- **Further out:** pronunciation/tajweed feedback (the engine supports it — see tilawa's Pronunciation Mode), native microphone support in the Android build
 
 ## Developer Setup
 
@@ -92,7 +103,10 @@ cd irtaqi
 npm install
 npm run dev        # dev server at http://localhost:5173
 npm run build      # production build to dist/
+npm test           # vitest unit tests
 ```
+
+The ayah→page map (`src/lib/pageMap.js`) is generated from the pinned mushaf SVGs; regenerate with `node scripts/generate-page-map.mjs`.
 
 To build the Android APK:
 
@@ -107,3 +121,4 @@ Requires Android SDK and JDK 21. See the [Capacitor docs](https://capacitorjs.co
 
 - **Application code:** GNU General Public License v3.0 — the software, its derivatives, and future modifications remain free and open-source
 - **Quranic SVGs:** [MushafDatabase Ligature-Based SVG Project](https://github.com/mushafdatabase/MushafDatabase-Ligature-Based-SVG) — Sadaqa Jariya terms (free for non-profit and educational use, provided the text is never altered or misrepresented)
+- **Recitation engine:** [Tilawa](https://tilawa.dev) by yazinsai — engine code MIT; the v3 model weights are CC BY 4.0 (credit "Tilawa (tilawa.dev)" required on redistribution). Quran reference text derived from [Tanzil](https://tanzil.net)
