@@ -56,19 +56,34 @@
 
   // Recite mode (Tilawa engine): off | loading | listening | error
   let reciteState = $state('off');
-  let reciteProgress = $state(0);
+  let reciteProgressInfo = $state(null); // { stage, loaded, total, fraction, fromCache }
   let reciteScoped = $state(true);
   let reciteMarks = $state({});
   let reciteError = $state(null);
   let reciteMic = null;
   let reciteUnsub = null;
+  let reciteAbort = null;
+  let reciteLastActivity = 0;
+  let reciteWatchdog = null;
   let mistakeCount = $derived(Object.keys(reciteMarks).length);
   let reciteActive = $derived(reciteState === 'listening' || reciteState === 'loading');
   let reciteErrorText = $derived(
     reciteError === 'denied' ? t.reciteMicDenied :
     reciteError === 'unavailable' ? t.reciteMicUnavailable :
-    reciteError === 'insecure' ? t.reciteInsecure : t.reciteFailed
+    reciteError === 'insecure' ? t.reciteInsecure :
+    reciteError === 'timeout' ? t.reciteTimeout : t.reciteFailed
   );
+
+  function reciteProgressText() {
+    const p = reciteProgressInfo;
+    if (!p) return t.recitePreparing;
+    const mb = (n) => (n / 1048576).toFixed(1);
+    if (p.stage === 'warmup') return t.reciteWarmup;
+    const label = p.stage === 'model' ? t.reciteStageModel : p.stage === 'reference' ? t.reciteStageReference : '';
+    const bytes = p.total ? `${mb(p.loaded)} / ${mb(p.total)} MB` : '';
+    const pct = p.fraction != null ? ` ${Math.round(p.fraction * 100)}%` : '';
+    return `${label} ${bytes}${pct}`.trim();
+  }
 
   let menuSurah = $derived(findSurahByPage(targetPage).number);
   let menuJuz = $derived(findJuzByPage(targetPage));
@@ -465,15 +480,27 @@
       return;
     }
     reciteState = 'loading';
-    reciteProgress = 0;
+    reciteProgressInfo = null;
     reciteError = null;
     reciteMarks = {};
-    runRecite(prepared);
+    reciteAbort = new AbortController();
+    reciteLastActivity = Date.now();
+    // Watchdog: the engine load must show *some* progress every 45 s,
+    // otherwise surface a timeout instead of spinning forever.
+    reciteWatchdog = setInterval(() => {
+      if (Date.now() - reciteLastActivity > 45000) {
+        reciteAbort?.abort(new DOMException('Recite load watchdog', 'TimeoutError'));
+      }
+    }, 5000);
+    runRecite(prepared, reciteAbort.signal);
   }
 
-  async function runRecite(prepared) {
+  async function runRecite(prepared, signal) {
     try {
-      const tilawa = await ensureTilawa((p) => { reciteProgress = p.fraction; });
+      const tilawa = await ensureTilawa((p) => {
+        reciteLastActivity = Date.now();
+        reciteProgressInfo = p;
+      }, signal);
       if (reciteState !== 'loading') { prepared.release(); return; }
       if (!activeLayout) throw { reason: 'failed' };
       const { session, scoped } = buildSession(tilawa, activeLayout.ayat);
@@ -491,9 +518,13 @@
       prepared?.release();
       if (reciteState === 'loading') {
         reciteState = 'error';
-        reciteError = e?.reason || 'failed';
+        reciteError = e?.reason || (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'failed');
         console.error('Recite failed', e);
       }
+    } finally {
+      clearInterval(reciteWatchdog);
+      reciteWatchdog = null;
+      reciteAbort = null;
     }
   }
 
@@ -504,6 +535,8 @@
     reciteUnsub = null;
     reciteState = 'off';
     reciteMarks = {};
+    reciteAbort?.abort(new DOMException('Recite stopped', 'AbortError'));
+    if (reciteWatchdog) { clearInterval(reciteWatchdog); reciteWatchdog = null; }
     if (unsub) { try { unsub(); } catch (e) { /* already dropped */ } }
     if (mic) { try { await mic.stop(); } catch (e) { /* already stopped */ } }
   }
@@ -755,7 +788,7 @@
       </div>
       <div class="text-clamp-hint text-(--text-muted) text-center leading-[1.4]">
         {#if reciteState === 'loading'}
-          <span class="text-(--text-secondary)">{t.reciteModel} {Math.round(reciteProgress * 100)}%</span>
+          <span class="text-(--text-secondary)">{reciteProgressText()}</span>
         {:else if reciteState === 'listening'}
           <span class="text-(--success)">
             {reciteScoped ? t.reciteListening : t.reciteFree}

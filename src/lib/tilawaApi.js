@@ -12,10 +12,11 @@ let loadingPromise = null;
  * Create (once) the Tilawa engine. The model (~68 MB full / ~25 MB lite) and
  * reference are downloaded on first use and served from the Cache API after.
  *
- * @param {(p: { fraction: number }) => void} [onProgress]
+ * @param {(p: { stage: string, loaded: number, total: number, fraction: number, fromCache: boolean }) => void} [onProgress]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<import('@tilawa/core').Tilawa>}
  */
-export function ensureTilawa(onProgress) {
+export function ensureTilawa(onProgress, signal) {
   if (instance) return Promise.resolve(instance);
   if (!loadingPromise) {
     loadingPromise = (async () => {
@@ -23,6 +24,7 @@ export function ensureTilawa(onProgress) {
       const created = await createTilawa({
         telemetry: false, // privacy-first app: no usage counts leave the device
         ...(onProgress ? { onProgress } : {}),
+        ...(signal ? { signal } : {}),
       });
       instance = created;
       return created;

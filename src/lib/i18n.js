@@ -75,6 +75,10 @@ const strings = {
     reciteMicUnavailable: 'No microphone available on this device.',
     reciteInsecure: 'Microphone needs a secure connection (https or localhost).',
     reciteFailed: 'Could not start recitation mode.',
+    reciteStageModel: 'Recitation model',
+    reciteStageReference: 'Recitation reference',
+    reciteWarmup: 'Preparing engine...',
+    reciteTimeout: 'Download stalled. Check your connection (or Brave shields) and try again.',
     reciteMistakes: '{n} mistake(s) marked in red',
   },
 
@@ -148,6 +152,10 @@ const strings = {
     reciteMicUnavailable: '\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632.',
     reciteInsecure: '\u064a\u062d\u062a\u0627\u062c \u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646 \u0625\u0644\u0649 \u0627\u062a\u0635\u0627\u0644 \u0622\u0645\u0646 (https \u0623\u0648 localhost).',
     reciteFailed: '\u062a\u0639\u0630\u0631 \u0628\u062f\u0621 \u0648\u0636\u0639 \u0627\u0644\u062a\u0644\u0627\u0648\u0629.',
+    reciteStageModel: 'موديل التلاوة',
+    reciteStageReference: 'مرجع التلاوة',
+    reciteWarmup: 'جاري تحضير المحرك...',
+    reciteTimeout: 'توقف التنزيل. تحقق من الاتصال وحاول مرة أخرى.',
     reciteMistakes: '\u062a\u0645 \u062a\u062d\u062f\u064a\u062f {n} \u062e\u0637\u0623 \u0628\u0627\u0644\u0644\u0648\u0646 \u0627\u0644\u0623\u062d\u0645\u0631',
   },
 
@@ -221,6 +229,10 @@ const strings = {
     reciteMicUnavailable: 'Bu cihazda mikrofon yok.',
     reciteInsecure: 'Mikrofon g\u00fcvenli bir ba\u011flant\u0131 gerektiriyor (https veya localhost).',
     reciteFailed: 'Okuma modu ba\u015flat\u0131lamad\u0131.',
+    reciteStageModel: 'Okuma modeli',
+    reciteStageReference: 'Okuma referansı',
+    reciteWarmup: 'Motor hazırlanıyor...',
+    reciteTimeout: 'İndirme durdu. Bağlantınızı kontrol edip tekrar deneyin.',
     reciteMistakes: '{n} hata k\u0131rm\u0131z\u0131 i\u015faretlendi',
   },
 };
