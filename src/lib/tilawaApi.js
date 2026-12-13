@@ -63,8 +63,11 @@ export async function disposeTilawa() {
  * @param {'follow'|'test'} mode
  * @param {{ key: string, startWord: number, endWord: number }[]} [ayat]
  */
-export function buildSession(tilawa, mode, ayat) {
-  const policy = { confirm: { after: 'next-word' } };
+export function buildSession(tilawa, mode, ayat, minConfidence) {
+  const policy = {
+    confirm: { after: 'next-word' },
+    ...(minConfidence != null ? { minConfidence } : {}),
+  };
   if (mode === 'test' && ayat && ayat.length > 0) {
     const first = ayat[0].key.split(':').map(Number);
     const last = ayat[ayat.length - 1].key.split(':').map(Number);

@@ -74,6 +74,8 @@
   let showReciteCoach = $state(false);
   let reciteLost = $state(false);
   let reciteBeta = $state(localStorage.getItem('quran-recite-test-beta') === '1');
+  // Checker sensitivity: lower minConfidence confirms more borderline mistakes
+  let reciteMinConf = $state(parseFloat(localStorage.getItem('quran-recite-min-conf')) || 0.6);
   // Suspected (amber) and confirmed (red) marks: page word index -> state.
   // Skip gaps detected from position jumps are pre-marked as suspected; the
   // engine's checker confirms or resolves them.
@@ -523,7 +525,7 @@
       }, signal);
       if (reciteState !== 'loading') { prepared.release(); return; }
       if (!activeLayout) throw { reason: 'failed' };
-      const { session, scoped } = buildSession(tilawa, reciteMode, activeLayout.ayat);
+      const { session, scoped } = buildSession(tilawa, reciteMode, activeLayout.ayat, reciteMinConf);
       reciteScoped = scoped;
       reciteUnsub = session.subscribe(onReciteEvent);
       const mic = await tilawa.listen(session, { prepared });
@@ -845,6 +847,15 @@
     }
   }
 
+  function handleReciteSensitivity(v) {
+    reciteMinConf = v;
+    localStorage.setItem('quran-recite-min-conf', String(v));
+    // Restart a live test session so the new policy applies immediately
+    if (reciteBeta && reciteMode === 'test' && (reciteState === 'listening' || reciteState === 'loading')) {
+      startRecite('test');
+    }
+  }
+
   function goToPage(page, mode = 'restore', opts = {}) {
     if ((reciteState === 'listening' || reciteState === 'loading') && !opts.keepRecite) {
       reciteMarks = {}; // marks are page-scoped
@@ -1068,6 +1079,15 @@
             {t.reciteBeta}: {reciteBeta ? t.on : t.off}
           </button>
           <p class="text-xs text-(--text-secondary) mt-[6px]">{t.reciteBetaDesc}</p>
+          {#if reciteBeta}
+            <p class="text-xs text-(--text-secondary) mt-3 mb-[6px]">{t.reciteSensitivity}</p>
+            <div class="flex items-center gap-[2px] bg-[rgba(128,128,128,0.12)] rounded-full p-[3px] w-fit" role="radiogroup" aria-label={t.reciteSensitivity}>
+              {#each [{ v: 0.45, label: t.sensStrict }, { v: 0.6, label: t.sensBalanced }, { v: 0.75, label: t.sensLenient }] as s}
+                <button class="px-3 py-1 rounded-full text-xs font-semibold border-none cursor-pointer transition-colors duration-150 {reciteMinConf === s.v ? 'bg-(--text) text-(--bg)' : 'bg-transparent text-(--text-secondary)'}" onclick={() => handleReciteSensitivity(s.v)} role="radio" aria-checked={reciteMinConf === s.v}>{s.label}</button>
+              {/each}
+            </div>
+            <p class="text-xs text-(--text-muted) mt-[6px]">{t.reciteSensitivityDesc}</p>
+          {/if}
         </div>
 
         <button class="w-full py-3 border-none rounded-lg bg-(--bg-tertiary) text-(--text) text-sm font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-85 min-h-[44px]" onclick={closeSettings}>{t.close}</button>
